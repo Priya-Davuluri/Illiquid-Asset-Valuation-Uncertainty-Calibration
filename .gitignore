@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+
+# Data & runtime outputs
+data/raw/*
+!data/raw/.gitkeep
+outputs/
+*.log
+
+# OS & secrets
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.pem
+*.key
