@@ -1,0 +1,24 @@
+# Optional Streamlit UI image (built only via `make ui`, never required by `make run`)
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src
+
+WORKDIR /app
+
+COPY requirements-ui.lock /app/requirements-ui.lock
+RUN pip install --no-cache-dir --no-deps --require-hashes --progress-bar off -r /app/requirements-ui.lock
+
+COPY pyproject.toml README.md /app/
+COPY src /app/src
+COPY scripts /app/scripts
+COPY data/sample /app/data/sample
+
+EXPOSE 8501
+
+CMD ["python", "-m", "valuation.cli", "demo"]

@@ -8,16 +8,15 @@ RUN apt-get update \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/src \
-    MPLCONFIGDIR=/tmp/matplotlib
+    PYTHONPATH=/app/src
 
 WORKDIR /app
 
-# Install strictly pinned dependencies with SHA-256 verification and no unpinned transitive resolution
+# Install strictly pinned core dependencies in their own layer (cached separately from source)
 COPY requirements.lock /app/requirements.lock
-RUN pip install --no-cache-dir --no-deps --require-hashes -r /app/requirements.lock
+RUN pip install --no-cache-dir --no-deps --require-hashes --progress-bar off -r /app/requirements.lock
 
-# Copy application source, tests, sample data, and docs
+# Copy application source, tests, scripts, and sample data after dependency layers
 COPY pyproject.toml README.md /app/
 COPY src /app/src
 COPY tests /app/tests
