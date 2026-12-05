@@ -1,8 +1,8 @@
 Submission Header: Problem 2 - Illiquid Asset Valuation & Uncertainty Calibration
-Candidate Name: [Full Name]
-Institution & Roll Identifier: [College Name | Roll Number]
-GitHub Repository Link: https://github.com/Priya-Davuluri/Illiquid-Asset-Valuation-Uncertainty-Calibration.git
-Target Commit Hash: [Exact 7-to-40 character SHA]
+Candidate Name: Davuluri Maruthi Priya
+Institution & Registration number: [Vellore Institute Of Technology, Andhra Pradesh | 23BCE20028]
+GitHub Repository Link: https://github.com/Priya-Davuluri/Illiquid-Asset-Valuation-Uncertainty-Calibration
+Target Commit Hash: 2c2b1b666118335e36fa345b92af9980abf78d84
 
 ## 1. Problem Definition
 Illiquid fixed-income bonds trade sparsely, leaving stale or absent market quotes. A valuation engine must infer point-in-time credit spreads over a government zero curve without future leakage and accompany clean/dirty prices with mathematically calibrated 80%, 90%, and 95% prediction intervals that widen under staleness and flag regime shifts.
