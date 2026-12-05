@@ -1,18 +1,23 @@
 # Optional Streamlit UI image (built only via `make ui`, never required by `make run`)
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/src
 
 WORKDIR /app
 
+# Strictly pinned UI + core dependencies (0 unpinned apt packages);
+# expose scikit-learn's hash-pinned libgomp for LightGBM and strip third-party tests.
 COPY requirements-ui.lock /app/requirements-ui.lock
-RUN pip install --no-cache-dir --no-deps --require-hashes --progress-bar off -r /app/requirements-ui.lock
+RUN pip install --no-cache-dir --no-deps --no-compile --require-hashes --progress-bar off -r /app/requirements-ui.lock \
+    && find /usr/local/lib/python3.12/site-packages -type d -name tests -prune -exec rm -rf {} + \
+    && GOMP_SO="$(find /usr/local/lib/python3.12/site-packages/scikit_learn.libs -name 'libgomp*.so.*' | head -n 1)" \
+    && test -n "$GOMP_SO" \
+    && ln -sf "$GOMP_SO" /usr/local/lib/libgomp.so.1 \
+    && ldconfig
+
+ENV LD_LIBRARY_PATH=/usr/local/lib
 
 COPY pyproject.toml README.md /app/
 COPY src /app/src
@@ -21,4 +26,4 @@ COPY data/sample /app/data/sample
 
 EXPOSE 8501
 
-CMD ["python", "-m", "valuation.cli", "demo"]
+CMD ["streamlit", "run", "src/valuation/ui.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]

@@ -15,5 +15,3 @@ outputs
 .DS_Store
 Thumbs.db
 .env
-Dockerfile.ui
-requirements-ui.lock

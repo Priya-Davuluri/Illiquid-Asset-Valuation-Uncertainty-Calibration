@@ -12,7 +12,7 @@ Users run one offline command (`make run`) or CLI subcommands (`generate`, `trai
 **Trade-off**: Predicting spread over the curve instead of raw price preserves exact cash-flow sensitivity and pull-to-par, at the cost of requiring valid term sheets and curve points.
 
 ## 3. User Interface Design
-CLI (`python -m valuation.cli`) supports `generate`, `train`, `predict --input FILE --output FILE`, `evaluate`, and `demo`. Unknown columns use `--mapping-file`; empty inputs exit cleanly; invalid rows log to `rejects.json` while valid rows price normally. Optional Streamlit UI was deferred by scope.
+CLI (`python -m valuation.cli`) provides `generate`, `train`, `predict --input FILE --output FILE`, `evaluate`, and `demo`, with `--mapping-file`, clean empty-file handling, and `rejects.json`. Optional Streamlit UI (`make ui`, `http://localhost:8501`, isolated via `Dockerfile.ui`) supports single-bond forms and CSV uploads with downloads without slowing `make run`.
 
 ## 4. System Architecture & Technical Approach
 Bond schedules support `30/360 US`, `30E/360`, `ACT/360`, `ACT/365F`, `ACT/ACT ICMA`, stubs, EOM, and zero coupons, discounting via $P_{\text{dirty}}(s) = \sum_i CF_i (1 + (z(t_i)+s)/f)^{-ft_i}$ and inverting via Brent's method (`brentq`). Callable bonds price to worst (`CALLABLE_PRICED_TO_WORST`) or reject if call terms lack.
@@ -29,7 +29,7 @@ All metrics use **100% synthetic data** (`seed=42`, 200 bonds, 504 business days
 - **Models (`n=506` test trades)**: LightGBM MAE/RMSE `33.96/50.82 bps` (fit `1.035s`) beats Rating-Tenor Median (`45.12/62.96 bps`) and Ridge (`74.22/90.02 bps`), plus `43.09 bps` MAE on illiquid (`n=40`) and `46.79 bps` on stress (`n=301`).
 - **Static vs. Adaptive Conformal (`seed=42`)**: Static hits `82.4%/91.2%/93.7%` in Normal (`n=205`, 95% width `80.3 bps`) but collapses to `36.9%/48.5%/55.5%` in Stress (`n=301`). Point-in-time rolling adaptive (`window=60`, tuned on separate seeds `101, 102`) recovers Stress 95% coverage to `92.4%` with wider `257.44 bps` intervals (`88.4%` shift flags). Over 5 unseen seeds (`42, 7, 19, 55, 88`, `n=2229`), Adaptive lifts Stress 95% coverage from `48.0% -> 93.1%` (width `125.0 -> 432.4 bps`), Illiquid (`n=154`) `74.0% -> 90.9%`, Cold-Start (`n=71`) `81.7% -> 91.5%`.
 - **Weakest Slices & False Flags**: `B`-rated adaptive 95% coverage reaches `81.5%` (`n=92`, MAE `66.59 bps`) vs. `94.7%–100%` for `BB`–`AAA`; `MARKET_SHIFT_DETECTED` triggers on `20.9%` of 5-seed normal cases vs. `4.6%` in tuning.
-- **Latency, Throughput & Clean Build**: Single-bond latency (`n=100`): `p50=6.552 ms`, `p95=10.753 ms`, `p99=27.182 ms`. Throughput: `1x` (100 bonds) `0.7581s` (`131.91 bonds/s`), `10x` (1000 bonds) `3.5116s` (`284.77 bonds/s`). Truly clean `make run` (base pull + build + `--network none` demo): `2m15.993s` (`136.0s`).
+- **Latency, Throughput & Clean Build**: Single-bond latency (`n=100`): `p50=6.552 ms`, `p95=10.753 ms`, `p99=27.182 ms`. Throughput: `1x` (100 bonds) `0.7581s` (`131.91/s`), `10x` (1000 bonds) `3.5116s` (`284.77/s`). Clean `make run` (base pull + build + `--network none` demo): `2m16s` (`2m15.993s`) and `2m42s` (`2m41.853s`) on fresh clone.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 Using LightGBM over deep models trades representation power for `~1s` training, monotonicity constraints, and CPU predictability. Keeping `pip` single-stream + symlinking `scikit-learn`'s hash-pinned `libgomp` cut clean builds to `136.0s` (vs. `uv`'s `186.8s` multi-stream saturation on `0.8 MB/s` Wi-Fi).

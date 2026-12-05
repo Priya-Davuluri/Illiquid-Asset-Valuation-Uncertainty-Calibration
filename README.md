@@ -22,6 +22,9 @@ docker run --rm --network none yubi-problem2:latest
 Other Make targets:
 - `make test` — Run the full 42-test suite (unit, edge, Hypothesis invariants) offline inside Docker.
 - `make benchmark` — Run heavy Phase 7 subgroup, calibration SVG, and latency/throughput benchmarks into `outputs/`.
+- `make ui` — Build `Dockerfile.ui` (`requirements-ui.lock`) and launch the optional Streamlit UI at `http://localhost:8501` (does not alter or slow down `make run`).
+
+> **Clean `make run` Timings**: Measured from scratch (including base image pull) at **`2m15.993s` (`2m16s`)** and **`2m41.853s` (`2m42s`)** on a fresh clone over ~`0.8–1.0 MB/s` Wi-Fi.
 
 ---
 
