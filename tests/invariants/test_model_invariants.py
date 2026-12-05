@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 
 from valuation.features import FEATURE_COLUMNS, PointInTimeFeatureStore, solve_historical_trade_spreads
 from valuation.model import MonotonicLightGBMModel, time_ordered_split
+from valuation.schemas import RATING_ORDER
 from valuation.synthetic import generate_synthetic_dataset
 
 
@@ -79,3 +80,18 @@ def test_worse_rating_never_lowers_predicted_spread(row_idx: int, r_low: int, de
     p_base = float(_MODEL.predict(base)[0])
     p_worse = float(_MODEL.predict(worse)[0])
     assert p_worse >= p_base - 1e-12
+
+
+def test_end_to_end_pipeline_rating_degradation_never_lowers_spread() -> None:
+    """Degrading bond.rating end-to-end (including dependent comp features) never lowers spread."""
+    val_date = max(_DS.curves_by_date.keys())
+    ratings_seq = list(RATING_ORDER) + ["UNKNOWN"]
+    for bond in _DS.bonds[:25]:
+        preds = []
+        for rtg in ratings_seq:
+            b_mod = bond.model_copy(update={"rating": rtg})
+            feat = _STORE.build_row(b_mod, val_date)
+            p = float(_MODEL.predict(pd.DataFrame([feat], columns=list(FEATURE_COLUMNS)))[0])
+            preds.append(p)
+        for p_better, p_worse in zip(preds[:-1], preds[1:]):
+            assert p_worse >= p_better - 1e-12

@@ -25,6 +25,7 @@ from valuation.daycount import year_fraction
 from valuation.pricing import BondTerms, PricingDomainError, SpreadSolveError, solve_spread_from_price
 from valuation.schemas import (
     KNOWN_SECTORS,
+    RATING_ORDER,
     RATING_TO_ORDINAL,
     SENIORITY_ORDER,
     BondReference,
@@ -255,34 +256,46 @@ class PointInTimeFeatureStore:
         trade_count_all = float(end_idx)
         is_cold_start = 1.0 if end_idx == 0 else 0.0
 
-        # Market and comparable spreads strictly before val_date
+        # Market and comparable spreads strictly before val_date.
+        # Enforce cumulative max across better-or-equal ratings (AAA -> ... -> B -> UNKNOWN)
+        # so sparse noisy buckets never cause a worse rating to receive a narrower comparable spread.
         comp_mkt = self._window_median(self._all_dates, self._all_spreads, val_date, 21)
         if comp_mkt is None:
             comp_mkt = self._window_median(self._all_dates, self._all_spreads, val_date, 3650)
         if comp_mkt is None:
             comp_mkt = 150.0  # Safe uninformative fallback before any trades exist
 
-        r_dates = self._by_rating_dates.get(bond.rating, [])
-        r_spreads = self._by_rating_spreads.get(bond.rating)
-        comp_rtg = (
-            self._window_median(r_dates, r_spreads, val_date, 45)
-            if r_spreads is not None
-            else None
-        )
-        if comp_rtg is None and r_spreads is not None:
-            comp_rtg = self._window_median(r_dates, r_spreads, val_date, 3650)
-        if comp_rtg is None:
-            comp_rtg = comp_mkt
+        target_ord = RATING_TO_ORDINAL.get(bond.rating, len(RATING_ORDER))
+        ratings_up_to = list(RATING_ORDER[: min(target_ord + 1, len(RATING_ORDER))])
 
-        rs_dates = self._by_rs_dates.get((bond.rating, bond.sector), [])
-        rs_spreads = self._by_rs_spreads.get((bond.rating, bond.sector))
-        comp_rs = (
-            self._window_median(rs_dates, rs_spreads, val_date, 60)
-            if rs_spreads is not None
-            else None
-        )
-        if comp_rs is None:
-            comp_rs = comp_rtg
+        rtg_vals: list[float] = []
+        rs_vals: list[float] = []
+        for rtg in ratings_up_to:
+            r_dates = self._by_rating_dates.get(rtg, [])
+            r_spreads = self._by_rating_spreads.get(rtg)
+            r_med = self._window_median(r_dates, r_spreads, val_date, 45) if r_spreads is not None else None
+            if r_med is None and r_spreads is not None:
+                r_med = self._window_median(r_dates, r_spreads, val_date, 3650)
+            if r_med is not None:
+                rtg_vals.append(r_med)
+
+            rs_dates = self._by_rs_dates.get((rtg, bond.sector), [])
+            rs_spreads = self._by_rs_spreads.get((rtg, bond.sector))
+            rs_med = self._window_median(rs_dates, rs_spreads, val_date, 60) if rs_spreads is not None else None
+            if rs_med is not None:
+                rs_vals.append(rs_med)
+
+        if bond.rating not in RATING_TO_ORDINAL:
+            # Check explicit UNKNOWN-rated history too if present
+            u_dates = self._by_rating_dates.get("UNKNOWN", [])
+            u_spreads = self._by_rating_spreads.get("UNKNOWN")
+            u_med = self._window_median(u_dates, u_spreads, val_date, 45) if u_spreads is not None else None
+            if u_med is not None:
+                rtg_vals.append(u_med)
+
+        comp_rtg = max(rtg_vals) if rtg_vals else comp_mkt
+        comp_rs = max(rs_vals) if rs_vals else comp_rtg
+        comp_rs = max(comp_rs, comp_rtg) if not rs_vals else comp_rs
 
         if end_idx > 0 and b_spreads is not None:
             last_trade_date = b_dates[end_idx - 1]

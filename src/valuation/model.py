@@ -132,8 +132,17 @@ class MonotonicLightGBMModel:
         self.seed = seed
         self.objective = objective
         self._feature_cols = list(FEATURE_COLUMNS)
-        # +1 on rating_ordinal guarantees worse rating never lowers predicted spread, all else equal.
-        constraints = [1 if col == "rating_ordinal" else 0 for col in self._feature_cols]
+        # Enforce +1 monotonicity on rating_ordinal and rating-dependent comparable spreads
+        # so worsening a bond's rating end-to-end never lowers predicted spread.
+        monotone_cols = {
+            "rating_ordinal",
+            "rating_is_unknown",
+            "comp_rating_spread_bps",
+            "comp_rating_sector_spread_bps",
+            "last_observed_spread_bps",
+            "rolling_mean_spread_90d_bps",
+        }
+        constraints = [1 if col in monotone_cols else 0 for col in self._feature_cols]
         self._model = lgb.LGBMRegressor(
             objective=objective,
             alpha=45.0,
