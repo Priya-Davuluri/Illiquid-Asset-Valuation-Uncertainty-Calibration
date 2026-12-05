@@ -3,7 +3,8 @@
 This log records every AI tool used during development and every genuine mistake (flawed logic, wrong assumption, or bug) made by an AI assistant, how it was discovered, and how it was fixed. No fabricated entries are permitted.
 
 ## AI Tools Used
-- Google Antigravity (coding assistant)
+- **Claude**: Used for initial architecture planning and drafting the structured build prompt (`antigravity_prompt.md`).
+- **Google Antigravity**: Used for code implementation, test authoring, Docker optimization, debugging, and verification.
 
 ## Recorded Mistakes & Fixes
 
@@ -31,3 +32,8 @@ This log records every AI tool used during development and every genuine mistake
 - **What went wrong**: (a) In Phase 7, `subgroup_breakdown` in `src/valuation/evaluate.py` referenced `y_true_dirty_price` instead of its parameter `y_true_price`. (b) Testing `uv:0.6.14` for parallel wheel downloads in `Dockerfile` took `186.8s` (+ `12.7s` image pull) on this ~`0.8 MB/s` Wi-Fi link because 8 concurrent downloads saturated the single link and stalled small wheels for ~90s.
 - **How it was found**: (a) Caught immediately by `tests/unit/test_evaluate.py::test_evaluate_subgroups_and_svg_plot`. (b) Measured in Docker build logs (`task-396` vs `task-411`).
 - **How it was fixed**: Fixed the variable name to `y_true_price[idx]` in `src/valuation/evaluate.py` (all 42 tests pass), and reverted `Dockerfile` to single-stream `pip install --no-compile` (`69.2s`) while keeping third-party `site-packages/*/tests` stripping (`export` cut from `23.7s` to `14.5s`).
+
+### 6. `ldconfig` did not register `libgomp.so.1` symlink due to `auditwheel`-mangled `SONAME`
+- **What went wrong**: When removing `apt-get` and symlinking `scikit-learn`'s bundled `libgomp-e985bcbb.so.1.0.0` to `/usr/local/lib/libgomp.so.1`, I relied on `ldconfig` alone without setting `LD_LIBRARY_PATH`.
+- **How it was found**: Running `make run` failed immediately on `import lightgbm` with `OSError: libgomp.so.1: cannot open shared object file` (`task-437`). Inspection showed `auditwheel` mangled the wheel's internal `SONAME` to `libgomp-e985bcbb.so.1`, so `ldconfig` did not cache the `libgomp.so.1` symlink.
+- **How it was fixed**: Added `ENV LD_LIBRARY_PATH=/usr/local/lib` in `Dockerfile`, enabling `dlopen("libgomp.so.1")` to resolve the hash-pinned `scikit-learn` shared library directly (`42 passed`, LightGBM train/predict verified).
