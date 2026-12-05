@@ -12,9 +12,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install strictly pinned core dependencies in their own layer (cached separately from source)
+# Install strictly pinned core dependencies without compiling unused .pyc files,
+# and strip third-party test suites in the same layer to minimize export/unpack size.
 COPY requirements.lock /app/requirements.lock
-RUN pip install --no-cache-dir --no-deps --require-hashes --progress-bar off -r /app/requirements.lock
+RUN pip install --no-cache-dir --no-deps --no-compile --require-hashes --progress-bar off -r /app/requirements.lock \
+    && find /usr/local/lib/python3.12/site-packages -type d -name tests -prune -exec rm -rf {} +
 
 # Copy application source, tests, scripts, and sample data after dependency layers
 COPY pyproject.toml README.md /app/
