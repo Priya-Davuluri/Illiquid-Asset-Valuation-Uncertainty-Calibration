@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 
 from valuation.daycount import (
     DayCountConvention,
@@ -55,25 +56,20 @@ def _validate_schedule_inputs(
         raise ValueError(f"face_value must be positive, got {face_value}.")
 
 
-def generate_schedule(
+def _build_schedule(
     issue_date: date,
     maturity_date: date,
     coupon_rate: float,
-    frequency: int = 2,
-    day_count: str | DayCountConvention = DayCountConvention.THIRTY_360_US,
-    face_value: float = 100.0,
-    eom: bool = True,
-    business_day_convention: str = "NONE",
-    holidays: set[date] | None = None,
-) -> list[CashFlow]:
-    """Generate the full cash-flow schedule from issue_date to maturity_date."""
-    _validate_schedule_inputs(issue_date, maturity_date, coupon_rate, frequency, face_value)
-    conv = normalize_day_count(day_count)
-
-    # Zero-coupon bond or 0% coupon with frequency=0: single redemption cash flow at maturity.
+    frequency: int,
+    conv: DayCountConvention,
+    face_value: float,
+    eom: bool,
+    business_day_convention: str,
+    holidays: set[date] | None,
+) -> tuple[CashFlow, ...]:
     if frequency == 0:
         pay_dt = adjust_business_day(maturity_date, business_day_convention, holidays)
-        return [
+        return (
             CashFlow(
                 accrual_start=issue_date,
                 accrual_end=maturity_date,
@@ -81,11 +77,10 @@ def generate_schedule(
                 coupon_amount=0.0,
                 principal_amount=float(face_value),
                 is_stub=False,
-            )
-        ]
+            ),
+        )
 
     step_months = 12 // frequency
-    # Backward generation from maturity_date to catch any front stub period cleanly.
     unadjusted_dates: list[date] = [maturity_date]
     k = 1
     while True:
@@ -110,7 +105,6 @@ def generate_schedule(
         if coupon_rate == 0.0:
             cpn = 0.0
         elif is_stub:
-            # Prorate stub coupon relative to the full nominal period [first_regular_prev, p_end].
             stub_yf = year_fraction(
                 p_start, p_end, conv, frequency=frequency, ref_start=first_regular_prev, ref_end=p_end
             )
@@ -134,8 +128,74 @@ def generate_schedule(
                 is_stub=is_stub,
             )
         )
+    return tuple(schedule)
 
-    return schedule
+
+@lru_cache(maxsize=2048)
+def _generate_schedule_cached(
+    issue_date: date,
+    maturity_date: date,
+    coupon_rate: float,
+    frequency: int,
+    conv: DayCountConvention,
+    face_value: float,
+    eom: bool,
+    business_day_convention: str,
+) -> tuple[CashFlow, ...]:
+    return _build_schedule(
+        issue_date=issue_date,
+        maturity_date=maturity_date,
+        coupon_rate=coupon_rate,
+        frequency=frequency,
+        conv=conv,
+        face_value=face_value,
+        eom=eom,
+        business_day_convention=business_day_convention,
+        holidays=None,
+    )
+
+
+def generate_schedule(
+    issue_date: date,
+    maturity_date: date,
+    coupon_rate: float,
+    frequency: int = 2,
+    day_count: str | DayCountConvention = DayCountConvention.THIRTY_360_US,
+    face_value: float = 100.0,
+    eom: bool = True,
+    business_day_convention: str = "NONE",
+    holidays: set[date] | None = None,
+) -> list[CashFlow]:
+    """Generate the full cash-flow schedule from issue_date to maturity_date."""
+    _validate_schedule_inputs(issue_date, maturity_date, coupon_rate, frequency, face_value)
+    conv = normalize_day_count(day_count)
+
+    if holidays is None:
+        return list(
+            _generate_schedule_cached(
+                issue_date=issue_date,
+                maturity_date=maturity_date,
+                coupon_rate=float(coupon_rate),
+                frequency=frequency,
+                conv=conv,
+                face_value=float(face_value),
+                eom=eom,
+                business_day_convention=business_day_convention,
+            )
+        )
+    return list(
+        _build_schedule(
+            issue_date=issue_date,
+            maturity_date=maturity_date,
+            coupon_rate=float(coupon_rate),
+            frequency=frequency,
+            conv=conv,
+            face_value=float(face_value),
+            eom=eom,
+            business_day_convention=business_day_convention,
+            holidays=holidays,
+        )
+    )
 
 
 def accrued_interest(

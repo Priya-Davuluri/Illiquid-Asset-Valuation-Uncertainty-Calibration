@@ -11,7 +11,12 @@ from hypothesis import strategies as st
 from valuation.features import PointInTimeFeatureStore, get_curve_as_of, solve_historical_trade_spreads
 from valuation.model import MonotonicLightGBMModel, time_ordered_split
 from valuation.synthetic import generate_synthetic_dataset
-from valuation.uncertainty import build_valuation_outputs, fit_conformal_calibrator
+from valuation.uncertainty import (
+    AdaptiveConfig,
+    build_valuation_outputs,
+    build_valuation_outputs_point_in_time,
+    fit_conformal_calibrator,
+)
 
 
 def _setup_conformal_pipeline(seed: int = 31):
@@ -160,3 +165,42 @@ def test_exchangeable_out_of_sample_empirical_coverage_within_tolerance() -> Non
         # Finite-sample binomial tolerance (~3 standard errors around target coverage)
         tol = 3.0 * math.sqrt(level * (1.0 - level) / n) + 0.02
         assert abs(cov - level) <= tol, f"Coverage {cov:.3f} outside {level:.2f} +/- {tol:.3f} (n={n})"
+
+
+def test_point_in_time_adaptive_predict_has_no_future_leakage() -> None:
+    ds = generate_synthetic_dataset(seed=19, n_bonds=60, n_business_days=160, stress_days=25, n_requests=15)
+    bonds_by_id = {b.bond_id: b for b in ds.bonds}
+    solved = solve_historical_trade_spreads(bonds_by_id, ds.trades, ds.curves_by_date)
+    splits = time_ordered_split(solved)
+    store_full = PointInTimeFeatureStore(bonds_by_id, ds.curves_by_date, solved)
+
+    x_tr, y_tr, _ = store_full.build_matrix_for_trades(splits.train_trades)
+    x_sc, y_sc, _ = store_full.build_matrix_for_trades(splits.scale_trades)
+    x_ca, y_ca, _ = store_full.build_matrix_for_trades(splits.cal_trades)
+    model = MonotonicLightGBMModel(seed=19).fit(x_tr, y_tr)
+    cal = fit_conformal_calibrator(
+        x_tr, x_sc, y_sc, model.predict(x_sc), x_ca, y_ca, model.predict(x_ca), scale_end=splits.scale_end
+    )
+
+    val_date = splits.test_trades[len(splits.test_trades) // 2].trade_date
+    target_bonds = ds.bonds[:5]
+    val_dates = [val_date] * len(target_bonds)
+    curves = [ds.curves_by_date[val_date]] * len(target_bonds)
+
+    x_full = store_full.build_matrix_for_requests(
+        [type("Req", (), {"bond_id": b.bond_id, "valuation_date": val_date})() for b in target_bonds]
+    )[0]
+    outs_full = build_valuation_outputs_point_in_time(
+        target_bonds, val_dates, curves, x_full, model.predict(x_full), model, cal, store_full, solved, adaptive=True
+    )
+
+    # Truncate all trades >= val_date and re-run adaptive predict
+    past_solved = [t for t in solved if t.trade_date < val_date]
+    store_past = PointInTimeFeatureStore(bonds_by_id, {d: c for d, c in ds.curves_by_date.items() if d <= val_date}, past_solved)
+    x_past = store_past.build_matrix_for_requests(
+        [type("Req", (), {"bond_id": b.bond_id, "valuation_date": val_date})() for b in target_bonds]
+    )[0]
+    outs_past = build_valuation_outputs_point_in_time(
+        target_bonds, val_dates, curves, x_past, model.predict(x_past), model, cal, store_past, past_solved, adaptive=True
+    )
+    assert outs_full == outs_past
